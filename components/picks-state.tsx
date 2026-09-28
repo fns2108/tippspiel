@@ -1,6 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, useTransition } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import { clearPick, clearRank, setPick, setRank, setRankOrder } from "@/app/actions/picks";
 import { assignOrder, swapRank, type PickState } from "@/lib/rank-swap";
 
@@ -22,6 +31,8 @@ type Ctx = {
   taken: number[];
   pendingFor: (gameId: string) => boolean;
   errorFor: (gameId: string) => string | null;
+  /** Why the last reorder was refused, which belongs to the list, not a row. */
+  orderError: string | null;
   choose: (gameId: string, teamId: string) => void;
   rankAs: (gameId: string, rank: number | null) => void;
   /** Open, picked games from most confident to least. */
@@ -52,8 +63,35 @@ export function PicksProvider({
     () => new Map(initial.map((p) => [p.gameId, { teamId: p.teamId, rank: p.rank }])),
   );
   const [errors, setErrors] = useState<Map<string, string>>(new Map());
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [, startTransition] = useTransition();
+
+  /**
+   * Back in step with the server whenever it says something new.
+   *
+   * The state above starts as a copy of the server's and then runs ahead of it,
+   * which is what makes a rank change feel instant. But the copy is never read
+   * again: every write revalidates this page, so fresh numbers arrive as props
+   * — and if the server stored something other than what was guessed, or
+   * another tab changed something, the screen would otherwise keep the guess
+   * until a full reload.
+   *
+   * Only applied when the incoming numbers actually differ from the ones last
+   * taken from the server, and never while a write is in flight: that payload
+   * was rendered before the write and would undo what is on screen.
+   */
+  const fromServer = useMemo(
+    () => initial.map((p) => `${p.gameId}:${p.teamId}:${p.rank ?? ""}`).sort().join("|"),
+    [initial],
+  );
+  const applied = useRef(fromServer);
+
+  useEffect(() => {
+    if (applied.current === fromServer || busy.size > 0) return;
+    applied.current = fromServer;
+    setState(new Map(initial.map((p) => [p.gameId, { teamId: p.teamId, rank: p.rank }])));
+  }, [fromServer, busy, initial]);
 
   const mark = useCallback((ids: string[], on: boolean) => {
     setBusy((prev) => {
@@ -137,18 +175,21 @@ export function PicksProvider({
     (orderedOpenIds: string[]) => {
       const before = new Map(state);
       setState(assignOrder(state, orderedOpenIds, lockedIds, gameCount));
+      setOrderError(null);
       mark(orderedOpenIds, true);
 
       startTransition(async () => {
         const result = await setRankOrder(orderedOpenIds);
         mark(orderedOpenIds, false);
         if (!result.ok) {
+          // Back to the numbers that were there — which are the stored ones,
+          // since nothing was written — and say why they moved back.
           setState(before);
-          fail(orderedOpenIds[0] ?? "", result.error);
+          setOrderError(result.error);
         }
       });
     },
-    [state, lockedIds, gameCount, fail, mark],
+    [state, lockedIds, gameCount, mark],
   );
 
   const taken = useMemo(
@@ -167,11 +208,12 @@ export function PicksProvider({
       taken,
       pendingFor: (gameId) => busy.has(gameId),
       errorFor: (gameId) => errors.get(gameId) ?? null,
+      orderError,
       choose,
       rankAs,
       reorder,
     }),
-    [gameCount, state, taken, busy, errors, choose, rankAs, reorder],
+    [gameCount, state, taken, busy, errors, orderError, choose, rankAs, reorder],
   );
 
   return <PicksContext.Provider value={value}>{children}</PicksContext.Provider>;

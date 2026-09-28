@@ -55,6 +55,11 @@ export default async function AdminPage() {
 
   const failing = syncRows.filter((r) => r.lastError);
 
+  // The ping comes four times an hour and with every page view, so an hour of
+  // silence means both have stopped arriving.
+  const reminderCheckStale =
+    reminders.lastRun === null || Date.now() - reminders.lastRun.getTime() > 60 * 60_000;
+
   return (
     <div className="space-y-10">
       <header className="rule-head">
@@ -220,6 +225,15 @@ export default async function AdminPage() {
         <p className="max-w-[62ch] text-sm text-n1">
           19:00 für die Spiele des Tages, sonntags 17:00 und 21:00 für die beiden Fenster, und
           am Morgen nach dem letzten Spiel um 07:00 das Bild der Woche.
+        </p>
+
+        {/* None of it happens by itself — something has to come and look. When
+            that last happened is the one number that shows the reminders have
+            gone quiet, which is otherwise invisible until a week goes by. */}
+        <p className="max-w-[62ch] text-meta text-n2">
+          Zuletzt nachgesehen:{" "}
+          {reminders.lastRun ? formatDayAndTime(reminders.lastRun, SERVER_TZ) : "noch nie"}
+          {reminderCheckStale && " — das ist zu lange her"}
         </p>
 
         {reminders.reason && (

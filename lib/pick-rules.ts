@@ -19,7 +19,8 @@ export type PickRejection =
   | "KICKED_OFF"
   | "RANK_OUT_OF_RANGE"
   | "RANK_NEEDS_PICK"
-  | "RANK_TAKEN_BY_LOCKED";
+  | "RANK_TAKEN_BY_LOCKED"
+  | "REORDER_STALE";
 
 export const PICK_ERROR_MESSAGES: Record<PickRejection, string> = {
   NO_SESSION: "Du bist abgemeldet. Melde dich an und versuche es erneut.",
@@ -30,6 +31,8 @@ export const PICK_ERROR_MESSAGES: Record<PickRejection, string> = {
   RANK_NEEDS_PICK: "Tippe erst einen Sieger, dann kannst du Punkte vergeben.",
   RANK_TAKEN_BY_LOCKED:
     "Diese Punktzahl liegt auf einem Spiel, das schon angepfiffen ist, und ist damit vergeben.",
+  REORDER_STALE:
+    "Die Reihenfolge war nicht mehr aktuell — inzwischen hat ein Spiel angepfiffen. Deine Punkte stehen wieder wie gespeichert.",
 };
 
 /**

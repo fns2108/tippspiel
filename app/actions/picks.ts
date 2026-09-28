@@ -119,7 +119,14 @@ export async function setRankOrder(gameIds: string[]): Promise<PickResult> {
     seasonType: game.seasonType,
     week: game.week,
   });
-  if (result.ok) touched();
+
+  /**
+   * Revalidated either way. A refusal here means the page the order was dragged
+   * on is out of date — a game has kicked off since it was drawn — so the one
+   * thing it needs is fresh data, and the response to a server action carries
+   * it along with the error.
+   */
+  touched();
   return result;
 }
 

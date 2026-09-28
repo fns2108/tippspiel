@@ -122,6 +122,14 @@ export function RankBoard({ games }: { games: RankBoardGame[] }) {
         <h2 id="rank-board">Deine Punkte</h2>
       </div>
 
+      {/* A refused move puts the rows back where they were, which on its own
+          looks like the drag simply did not take. */}
+      {week.orderError && (
+        <p className="border border-wrong bg-wrong-soft px-3 py-2.5 text-sm text-wrong">
+          {week.orderError}
+        </p>
+      )}
+
       <ol className="border-t border-rule">
         {order.map((id, i) => {
           const game = gameById.get(id)!;

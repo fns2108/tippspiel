@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { games, picks, syncState, users } from "@/lib/db/schema";
 import {
@@ -30,14 +30,25 @@ export type ReminderReport = {
   errors: string[];
 };
 
+/** Stamped on every run, so a pinger that has gone quiet can be seen. */
+const RUN_KEY = "cron:last";
+/** Stamped by the page-view trigger, which is what rations it. */
+const TICK_KEY = "cron:tick";
+/** How often a page view may set the job going. */
+export const TICK_MINUTES = 10;
+
 /**
  * Sends whatever is due right now.
  *
  * The schedule lives in lib/schedule.ts and is expressed as "due at", so this
- * has no cadence of its own: call it hourly and each reminder goes out once,
- * within the hour it was due. Every message is claimed in `sync_state` before
- * it is sent, so a second call — or two overlapping ones — cannot repeat it,
- * and a missed hour only delays a reminder rather than losing it.
+ * has no cadence of its own: call it often and each reminder goes out once,
+ * shortly after it was due. Every message is claimed in `sync_state` before it
+ * is sent, so a second call — or two overlapping ones — cannot repeat it, and a
+ * late run only delays a reminder rather than losing it.
+ *
+ * The window is not open forever, though: a reminder is dropped once its games
+ * have kicked off, because by then there is nothing left to pick. That is what
+ * makes it worth calling this from more than one place — see `tickReminders`.
  */
 export async function sendPickReminders(now: Date = new Date()): Promise<ReminderReport> {
   const report: ReminderReport = {
@@ -48,6 +59,8 @@ export async function sendPickReminders(now: Date = new Date()): Promise<Reminde
     skipped: 0,
     errors: [],
   };
+
+  await stamp(RUN_KEY, now);
 
   const season = currentSeason(now);
   const ordinal = await getCurrentWeekOrdinal(season);
@@ -139,6 +152,50 @@ async function claim(key: string, now: Date): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** Records when something last happened, overwriting the previous time. */
+async function stamp(key: string, now: Date): Promise<void> {
+  await db
+    .insert(syncState)
+    .values({ key, lastSyncedAt: now })
+    .onConflictDoUpdate({ target: syncState.key, set: { lastSyncedAt: now } });
+}
+
+/**
+ * The same job, set going by a page view.
+ *
+ * The schedule needs someone to ask "what is due?" every so often, and the
+ * hourly GitHub workflow turned out not to be hourly at all: GitHub drops
+ * scheduled runs when its queue is busy, and gaps of three to six hours are
+ * ordinary. A reminder that is only looked at after kickoff is a reminder
+ * nobody gets.
+ *
+ * So every page anyone opens is a second chance. It costs a page view nothing —
+ * the work runs after the response — and the ten-minute stamp means traffic
+ * cannot turn it into a stampede. The claims already make repeats impossible,
+ * so more callers only ever means better timing.
+ */
+export async function tickReminders(now: Date = new Date()): Promise<void> {
+  // Otherwise `npm run dev` against the real database messages real phones.
+  if (process.env.NODE_ENV === "development") return;
+
+  try {
+    const rows = await db
+      .insert(syncState)
+      .values({ key: TICK_KEY, lastSyncedAt: now })
+      .onConflictDoUpdate({
+        target: syncState.key,
+        set: { lastSyncedAt: now },
+        setWhere: lt(syncState.lastSyncedAt, new Date(now.getTime() - TICK_MINUTES * 60_000)),
+      })
+      .returning({ key: syncState.key });
+
+    if (rows.length === 0) return;
+    await sendPickReminders(now);
+  } catch {
+    // Opening a page must never fail over a notification.
+  }
+}
+
 /** The week's picture, the morning after the last game. */
 async function sendWeekRecap(input: {
   season: number;
@@ -157,13 +214,35 @@ async function sendWeekRecap(input: {
   const last = weekGames.reduce((a, b) => (a.kickoff > b.kickoff ? a : b)).kickoff;
   if (recapInstant(last, SERVER_TZ) > now) return;
 
+  /**
+   * Who is still owed it, before anything is drawn.
+   *
+   * The claim alone would be enough to stop a second copy being sent, but it is
+   * taken after the drawing, and the drawing is the expensive part — so once the
+   * week was finished every single run redrew the card only to throw it away.
+   * The claims are still what decides, below; this only avoids the work.
+   */
+  const key = (id: string) => `recap:${season}:${ordinal}:${id}`;
+  const done = new Set(
+    (
+      await db
+        .select({ key: syncState.key })
+        .from(syncState)
+        .where(inArray(syncState.key, members.map((m) => key(m.id))))
+    ).map((r) => r.key),
+  );
+
+  const pending = members.filter((m) => !done.has(key(m.id)));
+  report.skipped += members.length - pending.length;
+  if (pending.length === 0) return;
+
   // Drawn once and sent to everyone: rendering is the expensive part.
   const card = await loadShareCard(season, ordinal);
   const title = recapTitle(card.ref.label);
   const png = Buffer.from(await renderShareCard(card, await loadFonts()).arrayBuffer());
 
-  for (const member of members) {
-    const claimed = await claim(`recap:${season}:${ordinal}:${member.id}`, now);
+  for (const member of pending) {
+    const claimed = await claim(key(member.id), now);
     if (!claimed) {
       report.skipped++;
       continue;
@@ -275,6 +354,8 @@ export async function previewReminders(now: Date = new Date()): Promise<{
   configured: boolean;
   reason: string | null;
   server: string;
+  /** When the job last looked — null if it never has. */
+  lastRun: Date | null;
   season: number;
   ordinal: number | null;
   slots: { label: string; at: Date; games: number; open: boolean; due: boolean }[];
@@ -283,10 +364,13 @@ export async function previewReminders(now: Date = new Date()): Promise<{
   const season = currentSeason(now);
   const ordinal = await getCurrentWeekOrdinal(season);
 
-  const members = await db
-    .select({ username: users.username, hasTopic: sql<boolean>`${users.ntfyTopic} is not null` })
-    .from(users)
-    .orderBy(users.usernameLower);
+  const [members, [run]] = await Promise.all([
+    db
+      .select({ username: users.username, hasTopic: sql<boolean>`${users.ntfyTopic} is not null` })
+      .from(users)
+      .orderBy(users.usernameLower),
+    db.select({ at: syncState.lastSyncedAt }).from(syncState).where(eq(syncState.key, RUN_KEY)),
+  ]);
 
   const anyTopics = members.some((m) => m.hasTopic);
   const base = {
@@ -296,6 +380,7 @@ export async function previewReminders(now: Date = new Date()): Promise<{
       ? null
       : "Noch niemand hat ein ntfy-Topic hinterlegt. Das geht auf der eigenen Profilseite.",
     server: ntfyServer(),
+    lastRun: run?.at ?? null,
     season,
     ordinal,
     members,

@@ -163,11 +163,12 @@ async function stamp(key: string, now: Date): Promise<void> {
 /**
  * The same job, set going by a page view.
  *
- * The schedule needs someone to ask "what is due?" every so often, and the
- * hourly GitHub workflow turned out not to be hourly at all: GitHub drops
- * scheduled runs when its queue is busy, and gaps of three to six hours are
- * ordinary. A reminder that is only looked at after kickoff is a reminder
- * nobody gets.
+ * The schedule needs someone to ask "what is due?" every so often, and that
+ * someone is a cron service on the open internet, which can stop paying us any
+ * attention without telling anyone. The GitHub workflow this started with did
+ * exactly that — asked for every fifteen minutes, actually ran two or three
+ * times a day — and a reminder that is only looked at after kickoff is a
+ * reminder nobody gets.
  *
  * So every page anyone opens is a second chance. It costs a page view nothing —
  * the work runs after the response — and the ten-minute stamp means traffic

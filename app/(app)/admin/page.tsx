@@ -223,7 +223,7 @@ export default async function AdminPage() {
           </p>
         </div>
         <p className="max-w-[62ch] text-sm text-n1">
-          19:00 für die Spiele des Tages, sonntags 17:00 und 21:00 für die beiden Fenster, und
+          20:00 für die Spiele des Tages, sonntags 17:00 und 21:00 für die beiden Fenster, und
           am Morgen nach dem letzten Spiel um 07:00 das Bild der Woche.
         </p>
 

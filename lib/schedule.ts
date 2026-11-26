@@ -8,7 +8,7 @@ import { isNflSunday, nflDayKey, nflDayLabel, nflHour, zonedDateKey, zonedInstan
  * Tuesday in Berlin and is still a Monday game. Grouping by the German
  * calendar would file it under Tuesday and remind about it a day late.
  *
- *   any day but Sunday   19:00, for that day's games
+ *   any day but Sunday   20:00, for that day's games
  *   Sunday, early games  17:00
  *   Sunday, late games   21:00   (the afternoon window and the night game)
  *   anything kicking off before its slot   09:00 that morning
@@ -24,7 +24,7 @@ import { isNflSunday, nflDayKey, nflDayLabel, nflHour, zonedDateKey, zonedInstan
  */
 
 export const MORNING_HOUR = 9;
-export const WEEKDAY_HOUR = 19;
+export const WEEKDAY_HOUR = 20;
 export const SUNDAY_EARLY_HOUR = 17;
 export const SUNDAY_LATE_HOUR = 21;
 /** How far ahead of kickoff a reminder still counts as useful. */

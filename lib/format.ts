@@ -110,7 +110,7 @@ function zoneOffsetMs(at: Date, timeZone: string): number {
 /**
  * The instant at which a given wall clock time happens in a time zone.
  *
- * "19:00 in Berlin" is a different moment in summer and winter, and reminders
+ * "20:00 in Berlin" is a different moment in summer and winter, and reminders
  * are specified in local evenings rather than in UTC. The offset is read at the
  * guessed instant and then subtracted, which is correct except inside the one
  * hour a year that the clocks skip — and nothing here is scheduled at 02:00.

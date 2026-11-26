@@ -36,10 +36,10 @@ describe("reminder schedule", () => {
 
   it("puts them at the right German evening", () => {
     assert.deepEqual(slots.map((s) => berlin(s.at)), [
-      "Do., 24.09., 19:00", // the Thursday game, which kicks off 02:15 on Friday
+      "Do., 24.09., 20:00", // the Thursday game, which kicks off 02:15 on Friday
       "So., 27.09., 17:00",
       "So., 27.09., 21:00",
-      "Mo., 28.09., 19:00", // the Monday game, which kicks off 02:15 on Tuesday
+      "Mo., 28.09., 20:00", // the Monday game, which kicks off 02:15 on Tuesday
     ]);
   });
 
@@ -78,14 +78,15 @@ describe("reminder schedule", () => {
     assert.equal(slot.kind, "morning");
     assert.equal(berlin(slot.at), "So., 11.10., 09:00");
     assert.ok(slot.at < london, "the reminder lands before kickoff");
-    assert.deepEqual(slot.gameIds, ["london"], "and it does not drag the 19:00 games along");
+    assert.deepEqual(slot.gameIds, ["london"], "and it does not drag the afternoon games along");
 
     const rest = plan.find((p) => p.gameIds.includes("early"))!;
     assert.equal(berlin(rest.at), "So., 11.10., 17:00", "the ordinary slate is unmoved");
   });
 
-  it("moves a holiday afternoon game off the 19:00 slot", () => {
-    // Christmas Day, 13:00 ET on a Friday — 19:00 in Berlin, the slot itself.
+  it("moves a holiday afternoon game to the afternoon slot", () => {
+    // Christmas Day, 13:00 ET on a Friday — 19:00 in Berlin, an hour before the
+    // evening slot, so that slot would arrive after kickoff.
     const xmas = new Date("2026-12-25T18:00:00Z");
     const [slot] = planReminderSlots([{ id: "xmas", kickoff: xmas }], TZ);
     assert.equal(berlin(slot!.at), "Fr., 25.12., 17:00", "two hours is better than twelve");
@@ -98,7 +99,7 @@ describe("reminder schedule", () => {
     const tbd = new Date("2026-12-27T05:00:00Z");
     const [slot] = planReminderSlots([{ id: "tbd", kickoff: tbd }], TZ);
     assert.equal(slot!.kind, "evening-before");
-    assert.equal(berlin(slot!.at), "Sa., 26.12., 19:00");
+    assert.equal(berlin(slot!.at), "Sa., 26.12., 20:00");
     assert.ok(slot!.at < tbd);
   });
 
@@ -125,12 +126,12 @@ describe("reminder schedule", () => {
     assert.equal(berlin(recapInstant(new Date("2026-09-28T00:20:00Z"), TZ)), "Mo., 28.09., 07:00");
   });
 
-  it("still says 19:00 when the clocks have changed", () => {
+  it("still says 20:00 when the clocks have changed", () => {
     // Germany leaves summer time on 25 October 2026; this week is after it.
     const winter = planReminderSlots(
       [{ id: "thu", kickoff: new Date("2026-11-27T01:15:00Z") }], // Thu 20:15 ET
       TZ,
     );
-    assert.equal(berlin(winter[0]!.at), "Do., 26.11., 19:00");
+    assert.equal(berlin(winter[0]!.at), "Do., 26.11., 20:00");
   });
 });

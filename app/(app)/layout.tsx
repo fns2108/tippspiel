@@ -13,11 +13,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (user.mustChangePassword) redirect("/passwort");
 
   /**
-   * Somebody has to ask "is a reminder due?", and the scheduled workflow that
-   * was meant to do it hourly turns out to skip hours at a time. Any page view
-   * asks too, after the response has been sent and at most every ten minutes —
-   * so the question gets asked whenever the pool is awake, which is exactly
-   * when a reminder still has time to be useful.
+   * Somebody has to ask "is a reminder due?", and that is an hourly ping from
+   * outside. Any page view asks too, after the response has been sent and at
+   * most every ten minutes — so the question also gets asked whenever the pool
+   * is awake, and the pool is awake exactly when a reminder is worth having.
    */
   after(() => tickReminders());
 
